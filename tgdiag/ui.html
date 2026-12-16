@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiguan 5N · диагностика через ELM327</title>
+<style>
+  :root {
+    --bg: #0e1318; --panel: #151c24; --panel2: #1a232e; --line: #263241;
+    --text: #e6edf3; --muted: #8b9bb0; --accent: #3d9bff; --accent2: #1f6fd1;
+    --ok: #3fb950; --bad: #f85149; --warn: #e3a008; --oil: #f0a020;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  body.busy { cursor: progress; }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .mono { font-family: Consolas, "Cascadia Mono", monospace; }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+  .pad { padding: 8px 14px; }
+  header.top { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+    padding: 10px 18px; background: #0b1015; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+  .logo { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; letter-spacing: .5px;
+    background: linear-gradient(135deg, #1f6fd1, #3d9bff); color: #fff; }
+  .title { font-weight: 700; font-size: 16px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .conn { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ctl-group { display: inline-flex; gap: 4px; }
+  .ctl { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+  .ctl:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .statusline { display: flex; align-items: center; gap: 10px; min-height: 26px; }
+  .pill { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+  .pill.on { background: rgba(63,185,80,.16); color: #6ee787; border: 1px solid rgba(63,185,80,.4); }
+  .pill.off { background: rgba(139,155,176,.12); color: var(--muted); border: 1px solid var(--line); }
+  .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px;
+    font: inherit; cursor: pointer; transition: background .12s, border-color .12s; white-space: nowrap; }
+  .btn:hover { background: #223041; border-color: #33465c; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent2); border-color: var(--accent); }
+  .btn.primary:hover { background: var(--accent); }
+  .btn.danger { color: #ffb4ae; border-color: #6b2b27; background: #2a1716; }
+  .btn.danger:hover { background: #3a1d1b; border-color: var(--bad); }
+  .btn.sm { padding: 4px 9px; font-size: 12.5px; }
+  nav.tabs { display: flex; gap: 4px; padding: 8px 18px 0; border-bottom: 1px solid var(--line); background: #0b1015; }
+  .tab { background: none; border: 1px solid transparent; border-bottom: none; color: var(--muted); padding: 8px 14px;
+    border-radius: 8px 8px 0 0; cursor: pointer; font: inherit; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); background: var(--bg); border-color: var(--line); font-weight: 600; }
+  main { padding: 16px 18px 60px; max-width: 1100px; margin: 0 auto; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+  .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel2); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; }
+  .check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); cursor: pointer; }
+  .empty { border: 1px dashed var(--line); border-radius: 12px; padding: 24px; text-align: center; color: var(--muted); }
+  table.tbl { width: 100%; border-collapse: collapse; }
+  .tbl th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em;
+    padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  .tbl td { padding: 8px 14px; border-bottom: 1px solid #1d2733; vertical-align: middle; }
+  .tbl tr:last-child td { border-bottom: none; }
+  .right { text-align: right; }
+  .addr { color: #8cc8ff; }
+  .summary { padding: 10px 14px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .oilbox { border: 1px solid rgba(240,160,32,.5); background: rgba(240,160,32,.09); color: #ffd58a;
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+  .dtc-card { border-left: 4px solid var(--bad); }
+  .dtc-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #1d2733; }
+  .dtc-row:last-child { border-bottom: none; }
+  .dtc-row.oil { background: rgba(240,160,32,.07); }
+  .dtc-code { font-family: Consolas, monospace; font-size: 20px; font-weight: 700; color: #ffb4ae; }
+  .dtc-row:not(.is-active) .dtc-code { color: #d8b46a; }
+  .dtc-row.oil .dtc-code { color: #ffcb6b; }
+  .sae { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .dtc-title { font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chip { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); background: rgba(139,155,176,.08); }
+  .chip.active { color: #ffb4ae; border-color: rgba(248,81,73,.5); background: rgba(248,81,73,.12); }
+  .chip.soft { color: #e3c27a; border-color: rgba(227,160,8,.45); background: rgba(227,160,8,.1); }
+  .hint { margin-top: 6px; font-size: 12.5px; color: #b9c6d6; background: rgba(61,155,255,.07); border-left: 2px solid var(--accent);
+    padding: 6px 10px; border-radius: 0 6px 6px 0; }
+  .cleangrid { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px 14px; color: var(--muted); font-size: 12.5px; }
+  .cleanitem { white-space: nowrap; }
+  .obd-table td.val { font-family: Consolas, monospace; font-size: 16px; font-weight: 700; color: #9ed4ff; }
+  .oilrow td { background: rgba(240,160,32,.08); }
+  .oilrow td.val { color: #ffcb6b; }
+  .kw { display: grid; grid-template-columns: 240px 1fr; gap: 8px; padding: 6px 14px; align-items: center; }
+  .kw > span { color: var(--muted); }
+  .chip-code { font-family: Consolas, monospace; font-weight: 700; color: #ffb4ae; border: 1px solid rgba(248,81,73,.5);
+    background: rgba(248,81,73,.12); border-radius: 6px; padding: 1px 8px; }
+  #logBox { margin: 0; padding: 12px 14px; max-height: 62vh; overflow: auto; font: 12.5px/1.45 Consolas, monospace;
+    white-space: pre-wrap; word-break: break-all; color: #b9c6d6; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; align-items: center; }
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none;
+    background: #1f2b38; border: 1px solid #33465c; color: var(--text); padding: 9px 16px; border-radius: 10px; max-width: 90vw;
+    box-shadow: 0 8px 30px rgba(0,0,0,.45); transition: opacity .18s, transform .18s; z-index: 40; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.err { border-color: rgba(248,81,73,.6); color: #ffc4bf; }
+  #busy { position: fixed; inset: 0; background: rgba(8,12,16,.55); display: grid; place-items: center; z-index: 30; }
+  #busy .box { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+  .spinner { width: 20px; height: 20px; border: 3px solid #2b3a4c; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 640px) {
+    .dtc-row { grid-template-columns: 1fr; gap: 4px; }
+    .kw { grid-template-columns: 1fr; gap: 2px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">T5N</div>
+    <div>
+      <div class="title">Tiguan 5N · диагностика через ELM327</div>
+      <div class="sub">VAG TP 2.0 / KWP2000 + OBD-II · VIN WVGZZZ5NZ9W013868 · 2009</div>
+    </div>
+  </div>
+  <div class="conn">
+    <select id="adapterType" class="ctl" title="Тип подключения адаптера">
+      <option value="mock">Демо (симулятор)</option>
+      <option value="auto">Авто: Bluetooth / USB (поиск ELM327)</option>
+      <option value="com">COM-порт (USB / Bluetooth)</option>
+      <option value="tcp">Wi-Fi (TCP)</option>
+    </select>
+    <span id="comBox" class="ctl-group hidden">
+      <select id="comPort" class="ctl" title="COM-порт адаптера"></select>
+      <select id="baud" class="ctl" title="Скорость порта">
+        <option value="38400">38400</option>
+        <option value="115200">115200</option>
+        <option value="9600">9600</option>
+      </select>
+    </span>
+    <span id="tcpBox" class="ctl-group hidden">
+      <input id="tcpHost" class="ctl" value="192.168.0.10" size="13" title="IP адаптера">
+      <input id="tcpPort" class="ctl" value="35000" size="6" title="Порт">
+    </span>
+    <button id="btnConnect" class="btn primary">Подключиться</button>
+  </div>
+  <div class="statusline">
+    <span id="pill" class="pill off">не подключено</span>
+    <span id="adapterInfo" class="muted"></span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="blocks">Блоки</button>
+  <button class="tab" data-tab="dtcs">Ошибки</button>
+  <button class="tab" data-tab="obd">OBD-II и датчики</button>
+  <button class="tab" data-tab="log">Журнал</button>
+</nav>
+
+<main>
+  <section id="tab-blocks" class="panel active">
+    <div class="card">
+      <div class="row">
+        <button id="btnScan" class="btn primary">Найти блоки</button>
+        <label class="check"><input type="checkbox" id="deepScan"> глубокий поиск (все адреса 0x01–0x7F)</label>
+        <span id="scanInfo" class="muted"></span>
+      </div>
+      <div class="pad muted small">Зажигание включено, двигатель заглушён. Поиск открывает канал TP 2.0 к каждому адресу блока VAG и закрывает его.</div>
+    </div>
+    <div id="modulesBox"></div>
+  </section>
+
+  <section id="tab-dtcs" class="panel">
+    <div class="card">
+      <div class="toolbar">
+        <button id="btnReadAll" class="btn primary">Прочитать ошибки всех блоков</button>
+        <button id="btnClearAll" class="btn danger">Стереть ошибки во всех блоках</button>
+        <span class="muted small">Стирание удаляет историю неисправностей — сначала прочитайте коды.</span>
+      </div>
+    </div>
+    <div id="dtcResults"></div>
+  </section>
+
+  <section id="tab-obd" class="panel">
+    <div class="card">
+      <div class="toolbar">
+        <button id="btnObdPoll" class="btn primary">Читать live-данные</button>
+        <button id="btnObdDTC" class="btn">Коды двигателя (OBD-II)</button>
+        <button id="btnObdClear" class="btn danger">Стереть коды двигателя (режим 04)</button>
+      </div>
+      <div class="pad small"><span class="muted">VIN (режим 09 02):</span> <span id="obdVin" class="mono">—</span>
+        <span id="obdInfo" class="muted" style="margin-left:14px"></span></div>
+    </div>
+    <div class="card">
+      <table class="tbl obd-table">
+        <thead><tr><th>Параметр</th><th>Значение</th><th>Ед.</th></tr></thead>
+        <tbody id="obdTable"><tr><td colspan="3" class="muted">Нажмите «Читать live-данные».</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card" id="obdDtcCard">
+      <div class="card-head"><b>Коды блока двигателя по OBD-II</b><span class="muted small">режимы 03 / 07 / 0A</span></div>
+      <div id="obdDtc" class="pad muted small">Нажмите «Коды двигателя (OBD-II)».</div>
+    </div>
+  </section>
+
+  <section id="tab-log" class="panel">
+    <div class="card">
+      <div class="toolbar">
+        <button id="btnLogRefresh" class="btn">Обновить</button>
+        <button id="btnLogClear" class="btn">Очистить</button>
+        <button id="btnLogDownload" class="btn primary">Скачать .txt</button>
+        <span class="muted small">>> запрос к адаптеру, &lt;&lt; ответ адаптера</span>
+      </div>
+      <pre id="logBox">(журнал пуст)</pre>
+    </div>
+  </section>
+</main>
+
+<div id="busy" class="hidden"><div class="box"><div class="spinner"></div><span id="busyText">…</span></div></div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hex2 = (n) => "0x" + Number(n).toString(16).toUpperCase().padStart(2, "0");
+const plural = (n, one, few, many) => {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+};
+
+const api = async (path, body) => {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const res = await fetch(path, opt);
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* ignore */ }
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+};
+
+const S = { connected: false, modules: [], dtcMap: {}, pollTimer: null, busy: false };
+let activeTab = "blocks";
+let toastTimer = null;
+
+function toast(text, isErr) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.className = "toast" + (isErr ? " err" : "");
+  void el.offsetWidth;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove("show"); }, 5500);
+}
+
+function setBusy(on, text) {
+  S.busy = on;
+  $("#busy").classList.toggle("hidden", !on);
+  if (text) $("#busyText").textContent = text;
+  document.body.classList.toggle("busy", on);
+}
+
+async function run(text, fn) {
+  if (S.busy) return;
+  stopPolling();
+  setBusy(true, text);
+  try { await fn(); }
+  catch (e) { toast(e.message || String(e), true); }
+  finally { setBusy(false); }
+}
+
+/* ---------- подключение ---------- */
+function adapterTypeChanged() {
+  const t = $("#adapterType").value;
+  $("#comBox").classList.toggle("hidden", t !== "com");
+  $("#tcpBox").classList.toggle("hidden", t !== "tcp");
+}
+
+function adapterSpec() {
+  const t = $("#adapterType").value;
+  if (t === "mock") return "mock";
+  if (t === "auto") return "auto";
+  if (t === "com") {
+    const p = $("#comPort").value;
+    if (!p) throw new Error("COM-порт не выбран: подключите адаптер и обновите список.");
+    return "com:" + p + "@" + $("#baud").value;
+  }
+  const host = $("#tcpHost").value.trim(), port = $("#tcpPort").value.trim();
+  if (!host || !/^\d+$/.test(port)) throw new Error("Укажите IP и порт адаптера, например 192.168.0.10:35000");
+  return "tcp:" + host + ":" + port;
+}
+
+async function loadPorts() {
+  try {
+    const d = await api("/api/ports");
+    const sel = $("#comPort");
+    sel.innerHTML = "";
+    (d.ports || []).forEach((p) => {
+      const o = document.createElement("option");
+      o.value = p.device;
+      o.textContent = p.device + (p.description ? " — " + p.description : "");
+      sel.appendChild(o);
+    });
+    if (!sel.options.length) {
+      const o = document.createElement("option");
+      o.value = ""; o.textContent = "(COM-порты не найдены)";
+      sel.appendChild(o);
+    } else {
+      const pick = (d.ports || []).find((p) => /ELM|OBD|V-LINK|VAG|CH340|CP210|FTDI|Bluetooth|HC-0|327/i.test((p.description || "") + " " + (p.hwid || "")));
+      if (pick) sel.value = pick.device;
+    }
+  } catch (e) { /* список портов не критичен */ }
+}
+
+function applyStatus(st) {
+  S.connected = !!st.connected;
+  const pill = $("#pill");
+  pill.textContent = S.connected ? "подключено" : "не подключено";
+  pill.className = "pill " + (S.connected ? "on" : "off");
+  $("#btnConnect").textContent = S.connected ? "Отключиться" : "Подключиться";
+  let info = "";
+  if (S.connected) {
+    info = st.adapter || "";
+    if (st.version) info += " · " + st.version;
+    if (st.voltage) {
+      info += " · " + Number(st.voltage).toFixed(1) + " В";
+      if (st.voltage < 11.5) info += " ⚠ низкое напряжение АКБ";
+    }
+  }
+  $("#adapterInfo").textContent = info;
+}
+
+async function connectClick() {
+  if (S.connected) {
+    await run("Отключение…", async () => {
+      applyStatus(await api("/api/disconnect", {}));
+      S.dtcMap = {}; S.modules = []; renderModules(); renderDTCs(); resetObd();
+      toast("Отключено");
+    });
+    return;
+  }
+  let spec;
+  try { spec = adapterSpec(); } catch (e) { toast(e.message, true); return; }
+  await run("Подключение к адаптеру…", async () => {
+    const st = await api("/api/connect", { adapter: spec });
+    applyStatus(st);
+    S.dtcMap = {}; S.modules = []; renderModules(); renderDTCs(); resetObd();
+    toast("Подключено: " + (st.adapter || spec));
+  });
+}
+
+/* ---------- блоки ---------- */
+async function scanClick() {
+  await run("Поиск блоков… это может занять 10–30 с", async () => {
+    const d = await api("/api/scan", { deep: $("#deepScan").checked });
+    S.modules = d.modules || [];
+    $("#scanInfo").textContent = "найдено блоков: " + S.modules.length;
+    renderModules();
+    toast("Найдено блоков: " + S.modules.length + (S.modules.length ? "" : " — проверьте зажигание и адаптер"));
+  });
+}
+
+function renderModules() {
+  const box = $("#modulesBox");
+  if (!S.modules.length) {
+    box.innerHTML = '<div class="empty">Блоки ещё не найдены. Нажмите «Найти блоки».</div>';
+    return;
+  }
+  let html = '<div class="card"><table class="tbl"><thead><tr><th>Адрес</th><th>Блок</th><th>Коды</th><th></th></tr></thead><tbody>';
+  for (const m of S.modules) {
+    const r = S.dtcMap[m.addr];
+    let codes = '<span class="muted">—</span>';
+    if (r) {
+      if (r.error && !(r.dtcs || []).length) codes = '<span class="bad">ошибка чтения</span>';
+      else if (r.dtcs && r.dtcs.length) codes = '<span class="bad">' + r.dtcs.length + " " + plural(r.dtcs.length, "код", "кода", "кодов") + "</span>";
+      else codes = '<span class="ok">нет кодов</span>';
+    }
+    html += '<tr><td class="mono addr">' + esc(m.addr_hex) + "</td><td>" + esc(m.name) + "</td><td>" + codes + "</td>" +
+      '<td class="right"><button class="btn sm" data-act="read-one" data-addr="' + m.addr + '">Коды</button> ' +
+      '<button class="btn sm danger" data-act="clear-one" data-addr="' + m.addr + '">Стереть</button></td></tr>';
+  }
+  html += "</tbody></table></div>";
+  box.innerHTML = html;
+}
+
+/* ---------- ошибки ---------- */
+function modName(addr) {
+  const r = S.dtcMap[addr], m = S.modules.find((x) => x.addr === addr);
+  return (r && r.name) || (m && m.name) || hex2(addr);
+}
+
+function dtcRow(d) {
+  const flags = d.status_flags || [];
+  const chips = flags.map((t, i) => {
+    let cls = "";
+    if (i === 0 && d.active) cls = "active";
+    else if (t.indexOf("была") >= 0 || t.indexOf("ожид") >= 0) cls = "soft";
+    return '<span class="chip ' + cls + '">' + esc(t) + "</span>";
+  }).join(" ");
+  return '<div class="dtc-row' + (d.active ? " is-active" : "") + (d.vag === "00562" ? " oil" : "") + '">' +
+    '<div class="dtc-code">' + esc(d.vag) + (d.sae ? '<span class="sae">' + esc(d.sae) + "</span>" : "") + "</div>" +
+    '<div class="dtc-desc"><div class="dtc-title">' + esc(d.title || ("Код " + d.vag + " — описания нет в словаре, ищите в VAG-базе")) + "</div>" +
+    '<div class="chips">' + chips + "</div>" +
+    (d.hint ? '<div class="hint">' + esc(d.hint) + "</div>" : "") + "</div></div>";
+}
+
+function renderDTCs() {
+  const box = $("#dtcResults");
+  const items = Object.values(S.dtcMap).sort((a, b) => a.addr - b.addr);
+  if (!items.length) {
+    box.innerHTML = '<div class="empty">Нажмите «Прочитать ошибки всех блоков» или «Коды» у блока.</div>';
+    return;
+  }
+  const withProblems = items.filter((r) => (r.dtcs && r.dtcs.length) || r.error);
+  const clean = items.filter((r) => !(r.dtcs && r.dtcs.length) && !r.error);
+  const totalCodes = items.reduce((n, r) => n + ((r.dtcs && r.dtcs.length) || 0), 0);
+  const errs = items.filter((r) => r.error).length;
+  const modulesWithCodes = items.filter((r) => r.dtcs && r.dtcs.length).length;
+  let html = '<div class="summary">Блоков проверено: <b>' + items.length + "</b> · с ошибками: <b>" + modulesWithCodes +
+    "</b> · всего кодов: <b>" + totalCodes + "</b>" + (errs ? ' · не прочитано блоков: <b class="bad">' + errs + "</b>" : "") + "</div>";
+  const oil = items.find((r) => (r.dtcs || []).some((d) => d.vag === "00562"));
+  if (oil) {
+    html += '<div class="oilbox"><b>Найдена ошибка 00562 — датчик температуры и уровня масла (G266), блок ' + esc(oil.addr_hex) +
+      ".</b> Torque её не стирает: он читает только блок двигателя по OBD-II. Кнопка «Стереть» ниже отправит команду стирания 14 FF 00 в блок " +
+      esc(oil.addr_hex) + " по KWP2000 через канал TP 2.0.</div>";
+  }
+  for (const r of withProblems) {
+    html += '<div class="card dtc-card"><div class="card-head"><div><span class="addr mono">' + esc(r.addr_hex) + "</span> <b>" + esc(r.name) + "</b></div>" +
+      '<div><button class="btn sm" data-act="read-one" data-addr="' + r.addr + '">Перечитать</button> ' +
+      '<button class="btn sm danger" data-act="clear-one" data-addr="' + r.addr + '">Стереть в этом блоке</button></div></div>';
+    if (r.error) html += '<div class="bad pad">Не удалось прочитать коды: ' + esc(r.error) + "</div>";
+    if (r.dtcs && r.dtcs.length) {
+      if (r.truncated) html += '<div class="pad" style="color:#e3a008">Блок сообщил ' + r.count + " кодов, но получено " + r.dtcs.length + " — список оборвался.</div>";
+      html += r.dtcs.map(dtcRow).join("");
+    }
+    if (!r.error && (!r.dtcs || !r.dtcs.length)) html += '<div class="ok pad">Ошибок нет</div>';
+    html += "</div>";
+  }
+  if (clean.length) {
+    html += '<div class="card"><div class="card-head"><b>Без ошибок</b><span class="muted">' + clean.length + " " + plural(clean.length, "блок", "блока", "блоков") + "</span></div>" +
+      '<div class="cleangrid">' + clean.map((r) => '<span class="cleanitem"><span class="mono">' + esc(r.addr_hex) + "</span> " + esc(r.name) + "</span>").join("") + "</div></div>";
+  }
+  box.innerHTML = html;
+}
+
+async function readAll() {
+  await run("Чтение кодов всех блоков… (20–40 с)", async () => {
+    if (!S.modules.length) {
+      const sc = await api("/api/scan", {});
+      S.modules = sc.modules || [];
+      renderModules();
+    }
+    const d = await api("/api/read_dtcs", {});
+    S.dtcMap = {};
+    for (const r of (d.results || [])) S.dtcMap[r.addr] = r;
+    renderDTCs(); renderModules(); showTab("dtcs");
+    const total = (d.results || []).reduce((n, r) => n + ((r.dtcs && r.dtcs.length) || 0), 0);
+    const errs = (d.results || []).filter((r) => r.error).length;
+    toast("Прочитано блоков: " + (d.results || []).length + ", кодов: " + total + (errs ? ", не прочитано: " + errs : ""));
+  });
+}
+
+async function readOne(addr) {
+  await run("Чтение кодов блока " + hex2(addr) + "…", async () => {
+    const d = await api("/api/read_dtcs", { addrs: [addr] });
+    const r = d.results[0];
+    S.dtcMap[addr] = r;
+    renderDTCs(); renderModules(); showTab("dtcs");
+    if (r.error) toast("Блок " + r.addr_hex + ": " + r.error, true);
+    else toast("Блок " + r.addr_hex + " " + r.name + ": кодов — " + r.dtcs.length);
+  });
+}
+
+function applyCleared(r) {
+  S.dtcMap[r.addr] = {
+    addr: r.addr, addr_hex: r.addr_hex, name: r.name,
+    dtcs: r.remaining || [], count: (r.remaining || []).length, truncated: false, error: r.remaining_error
+  };
+}
+
+async function clearOne(addr) {
+  const name = modName(addr);
+  if (!confirm("Стереть коды неисправностей в блоке " + hex2(addr) + " «" + name + "»?\n\nБлок получит команду 14 FF 00 (KWP2000) через канал TP 2.0.")) return;
+  await run("Стирание кодов в блоке " + hex2(addr) + "…", async () => {
+    const d = await api("/api/clear_dtcs", { addrs: [addr] });
+    const r = d.results[0];
+    applyCleared(r);
+    renderDTCs(); renderModules(); showTab("dtcs");
+    if (!r.ok) toast("Не удалось стереть: " + r.error, true);
+    else {
+      const n = (r.remaining || []).length;
+      toast("Блок " + r.addr_hex + ": коды стёрты. " + (n ? "Кодов осталось: " + n + " — неисправность присутствует сейчас." : "Контрольное чтение: кодов нет."));
+    }
+  });
+}
+
+async function clearAll() {
+  if (!confirm("Стереть коды неисправностей во ВСЕХ блоках автомобиля?\n\nБудут последовательно открыты каналы TP 2.0 ко всем найденным блокам и отправлена команда 14 FF 00. История неисправностей будет удалена.")) return;
+  await run("Стирание кодов во всех блоках… (10–40 с)", async () => {
+    const d = await api("/api/clear_dtcs", {});
+    let ok = 0, errs = 0, left = 0;
+    for (const r of (d.results || [])) {
+      applyCleared(r);
+      if (r.ok) ok++; else errs++;
+      left += (r.remaining || []).length;
+    }
+    renderDTCs(); renderModules(); showTab("dtcs");
+    toast("Стёрто блоков: " + ok + (errs ? ", с ошибкой: " + errs : "") + ". Осталось кодов: " + left + (left ? " — неисправность присутствует." : "."));
+  });
+}
+
+/* ---------- OBD-II ---------- */
+function resetObd() {
+  $("#obdVin").textContent = "—";
+  $("#obdInfo").textContent = "";
+  $("#obdTable").innerHTML = '<tr><td colspan="3" class="muted">Нажмите «Читать live-данные».</td></tr>';
+  $("#obdDtc").innerHTML = "Нажмите «Коды двигателя (OBD-II)».";
+  $("#obdDtc").className = "pad muted small";
+}
+
+function renderObd(d) {
+  if (d.vin) $("#obdVin").textContent = d.vin;
+  const rows = (d.values || []).map((v) => {
+    const pid = Number(v.pid).toString(16).toUpperCase().padStart(2, "0");
+    return '<tr class="' + (v.key === "oil_temp" ? "oilrow" : "") + '"><td>' + esc(v.title) +
+      ' <span class="muted mono small">PID ' + pid + "</span></td><td class=\"val\">" + esc(v.value) +
+      '</td><td class="muted">' + esc(v.unit) + "</td></tr>";
+  }).join("");
+  $("#obdTable").innerHTML = rows || '<tr><td colspan="3" class="muted">Нет данных</td></tr>';
+  $("#obdInfo").textContent = "Поддерживается PID: " + ((d.supported || []).length) + " · декодируется: " + ((d.values || []).length);
+}
+
+function stopPolling() {
+  if (S.pollTimer) { clearInterval(S.pollTimer); S.pollTimer = null; }
+  const b = $("#btnObdPoll");
+  if (b) b.textContent = "Читать live-данные";
+}
+
+function startPolling() {
+  if (S.pollTimer) return;
+  $("#btnObdPoll").textContent = "Остановить опрос";
+  const tick = async () => {
+    if (S.busy) return;
+    try { renderObd(await api("/api/obd_poll", {})); }
+    catch (e) { stopPolling(); toast("OBD-опрос остановлен: " + e.message, true); }
+  };
+  tick();
+  S.pollTimer = setInterval(tick, 1000);
+}
+
+function renderObdDTCs(d) {
+  const fmt = (arr) => (arr && arr.length) ? arr.map((c) => '<span class="chip-code">' + esc(c) + "</span>").join(" ") : '<span class="muted">нет</span>';
+  const el = $("#obdDtc");
+  el.className = "pad";
+  el.innerHTML = '<div class="kw"><span>Сохранённые (режим 03):</span><div>' + fmt(d.stored) + "</div></div>" +
+    '<div class="kw"><span>Ожидающие (режим 07):</span><div>' + fmt(d.pending) + "</div></div>" +
+    '<div class="kw"><span>Постоянные (режим 0A):</span><div>' + fmt(d.permanent) + "</div></div>";
+}
+
+/* ---------- журнал ---------- */
+async function loadLog() {
+  try {
+    const d = await api("/api/log");
+    const pre = $("#logBox");
+    pre.textContent = d.log || "(журнал пуст)";
+    pre.scrollTop = pre.scrollHeight;
+  } catch (e) { /* ignore */ }
+}
+
+function downloadLog() {
+  const text = $("#logBox").textContent || "";
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "tiguan_diag_log_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/* ---------- вкладки и события ---------- */
+function showTab(name) {
+  activeTab = name;
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
+  if (name === "log") loadLog();
+}
+
+document.addEventListener("click", (ev) => {
+  const tab = ev.target.closest(".tab");
+  if (tab) { showTab(tab.dataset.tab); return; }
+  const b = ev.target.closest("[data-act]");
+  if (!b) return;
+  const addr = Number(b.dataset.addr);
+  if (b.dataset.act === "read-one") readOne(addr);
+  else if (b.dataset.act === "clear-one") clearOne(addr);
+});
+
+function init() {
+  $("#adapterType").addEventListener("change", adapterTypeChanged);
+  $("#btnConnect").addEventListener("click", connectClick);
+  $("#btnScan").addEventListener("click", scanClick);
+  $("#btnReadAll").addEventListener("click", readAll);
+  $("#btnClearAll").addEventListener("click", clearAll);
+  $("#btnObdPoll").addEventListener("click", () => { if (S.pollTimer) stopPolling(); else startPolling(); });
+  $("#btnObdDTC").addEventListener("click", async () => {
+    await run("Чтение кодов двигателя по OBD-II…", async () => {
+      renderObdDTCs(await api("/api/obd_dtcs", {})); showTab("obd");
+    });
+  });
+  $("#btnObdClear").addEventListener("click", async () => {
+    if (!confirm("Стереть коды блока двигателя командой OBD-II (режим 04)?\n\nЭто то же, что делает Torque: затрагивает только блок двигателя, ошибка 00562 в блоке 17 останется.")) return;
+    await run("Стирание кодов двигателя (режим 04)…", async () => {
+      const d = await api("/api/obd_clear", {});
+      renderObdDTCs({ stored: d.stored, pending: [], permanent: [] }); showTab("obd");
+      toast(d.ok ? "Команда 04 выполнена. Кодов двигателя: " + (d.stored || []).length : "Блок двигателя не подтвердил стирание", !d.ok);
+    });
+  });
+  $("#btnLogRefresh").addEventListener("click", loadLog);
+  $("#btnLogClear").addEventListener("click", async () => {
+    try { await api("/api/log/clear", {}); await loadLog(); toast("Журнал очищен"); } catch (e) { toast(e.message, true); }
+  });
+  $("#btnLogDownload").addEventListener("click", downloadLog);
+
+  adapterTypeChanged();
+  loadPorts();
+  renderModules();
+  renderDTCs();
+  api("/api/status").then(applyStatus).catch(() => {});
+  setInterval(() => { if (activeTab === "log" && !S.busy) loadLog(); }, 2000);
+}
+
+init();
+</script>
+</body>
+</html>

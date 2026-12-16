@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Android
+android/build_log.txt
+android/.idea/
+android/captures/
