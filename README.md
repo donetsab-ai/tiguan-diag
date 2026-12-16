@@ -3,6 +3,9 @@
 Приложение для чтения **всех блоков** и стирания ошибок в том числе тех, которые не видит Torque.
 Машина: VW Tiguan 5N, 2009 г., VIN `WVGZZZ5NZ9W013868` (платформа PQ35, протокол VAG TP 2.0 / KWP2000 поверх CAN).
 
+Репозиторий: <https://github.com/donetsab-ai/tiguan-diag>  
+Готовый APK (debug): [Releases v0.1.0](https://github.com/donetsab-ai/tiguan-diag/releases/tag/v0.1.0) — файл `app-debug.apk`.
+
 В репозитории две версии:
 
 - **`android/`** — приложение под Android (Kotlin + Jetpack Compose), работает с ELM327 по **Bluetooth Classic (SPP)**. Это основной вариант для телефона.

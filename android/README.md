@@ -7,6 +7,8 @@
 - Сборка: Gradle 8.7, Android Gradle Plugin 8.5.2, JDK 17
 - Пакет: `com.tiguan.diag`
 
+Готовый debug-APK также лежит в релизе: <https://github.com/donetsab-ai/tiguan-diag/releases/tag/v0.1.0> (`app-debug.apk`).
+
 ## Требования
 
 - Android Studio (проверено на установленной версии 2026.2.3; подойдёт и более старая).
